@@ -11,8 +11,9 @@ Three passes, in this order:
                  any generated text.
   2. TYPOGRAPHIC em dash -> comma, en dash -> hyphen, curly quotes -> straight,
                  ellipsis -> three dots, bullet -> hyphen.
-  3. LEXICAL     replace the slop lexicon in slop.json with plain words,
-                 preserving capitalisation and leaving URLs untouched.
+  3. LEXICAL     replace the slop lexicon in slop.json (English) or
+                 slop_de.json (German) with plain words, preserving
+                 capitalisation and leaving URLs untouched.
 
 Structural tells (rule-of-three, "not just X, it's Y", hashtag walls) are
 REPORTED, never auto-rewritten - rewriting a sentence's shape needs judgement,
@@ -24,6 +25,9 @@ Usage
   pbpaste | python3 humanize.py - --report
   python3 humanize.py draft.txt --json
   python3 humanize.py draft.txt -o clean.txt
+  python3 humanize.py entwurf.txt --lang de --report
+
+--lang auto (default) picks German or English from the text itself.
 """
 
 import argparse
@@ -33,16 +37,16 @@ import re
 import sys
 import unicodedata
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-LEX = os.path.join(HERE, "slop.json")
+import lexicon
+
+LEX = lexicon.LEX_EN
 
 URL_RE = re.compile(r"https?://\S+|www\.\S+|\S+@\S+\.\S+")
 SENT_RE = re.compile(r"[^.!?\n]+[.!?]*")
 
 
-def load_lexicon(path=LEX):
-    with open(path, encoding="utf-8") as fh:
-        return json.load(fh)
+def load_lexicon(path=LEX, text="", lang="auto"):
+    return lexicon.load(text=text, lang=lang, base=path)
 
 
 def _cp(spec):
@@ -116,11 +120,20 @@ def pass_typographic(text, lex):
     return text, hits
 
 
-def _match_case(src, repl):
+def _match_case(src, repl, sentence_start=None):
+    """Carry the source's capitalisation over to the replacement.
+
+    German capitalises every noun, so a capital there says nothing about the
+    replacement. With sentence_start given (German mode), only the start of a
+    sentence is capitalised and the replacement is otherwise kept as written
+    in slop_de.json.
+    """
     if not repl:
         return repl
     if src.isupper() and len(src) > 1:
         return repl.upper()
+    if sentence_start is not None:
+        return repl[0].upper() + repl[1:] if sentence_start else repl
     if src[0].isupper():
         return repl[0].upper() + repl[1:]
     return repl
@@ -129,18 +142,22 @@ def _match_case(src, repl):
 def pass_lexical(text, lex):
     """Replace slop words and phrases. Longest first so phrases win."""
     hits = []
+    german = lex.get("language") == "de"
     entries = sorted(lex["phrases"] + lex["words"],
                      key=lambda e: len(e["find"]), reverse=True)
     for entry in entries:
         find = entry["find"]
-        pattern = re.compile(r"\b" + re.escape(find).replace(r"\ ", r"\s+") + r"\b",
-                             re.IGNORECASE)
-        found = pattern.findall(text)
-        if not found:
+        pattern = lexicon.entry_pattern(entry)
+        n = sum(1 for _ in pattern.finditer(text))
+        if not n:
             continue
         hits.append({"find": find, "replace": entry["replace"] or "(deleted)",
-                     "count": len(found), "family": entry["family"]})
-        text = pattern.sub(lambda m: _match_case(m.group(0), entry["replace"]), text)
+                     "count": n, "family": entry["family"]})
+        text = pattern.sub(
+            lambda m: _match_case(
+                m.group(0), lexicon.replacement_for(entry, m),
+                lexicon.at_sentence_start(m.string, m.start()) if german else None),
+            text)
     # Clean up after deletions. Deleting a whole clause leaves orphaned
     # punctuation behind ("system. ." or a line that now opens on a comma),
     # and that reads worse than the slop did.
@@ -154,12 +171,14 @@ def pass_lexical(text, lex):
     text = text.replace("...", "\x00ELL\x00")          # protect real ellipses
     text = re.sub(r"\.\s*\.+", ".", text)
     text = re.sub(r"([!?])\s*\.", r"\1", text)
+    text = re.sub(r"\.[ \t]*[!?]+", ".", text)          # "Umbruch. Lass uns eintauchen!"
     text = text.replace("\x00ELL\x00", "...")
     text = re.sub(r"(?m)^[ \t]+$", "", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     # An em dash that became a comma, followed by a sentence connective, leaves
     # a splice ("is important, also, it's proof"). Promote it to a full stop.
-    text = re.sub(r",\s*(also|so|still|basically|in the end)\s*,\s*",
+    text = re.sub(r",\s*(also|so|still|basically|in the end|außerdem|trotzdem|"
+                  r"im Grunde|am Ende)\s*,\s*",
                   lambda m: ". " + m.group(1)[0].upper() + m.group(1)[1:] + ", ", text)
     return text, hits
 
@@ -196,10 +215,10 @@ def restore_capitals(original, text):
     a deliberately lower-case voice is a style, not an artefact, and shouting
     over it would be exactly the kind of thing this script exists to stop.
     """
-    starts = re.findall(r"(?:^|[.!?]\s+|\n)\s*([A-Za-z])", original)
+    starts = re.findall(r"(?:^|[.!?]\s+|\n)\s*([^\W\d_])", original)
     if not starts or sum(1 for c in starts if c.isupper()) * 2 < len(starts):
         return text
-    return re.sub(r"(?:^|(?<=[.!?] )|(?<=[.!?]\n)|(?<=\n))\s*([a-z])",
+    return re.sub(r"(?:^|(?<=[.!?] )|(?<=[.!?]\n)|(?<=\n))\s*([a-zäöü])",
                   lambda m: m.group(0)[:-1] + m.group(1).upper(), text)
 
 
@@ -260,10 +279,14 @@ def main():
     ap.add_argument("--report", action="store_true", help="print what changed, to stderr")
     ap.add_argument("--json", action="store_true", help="emit {text, report} as JSON")
     ap.add_argument("--lexicon", default=LEX, help="path to slop.json")
+    ap.add_argument("--lang", choices=["auto", "en", "de"], default="auto",
+                    help="language of the draft (default: detect)")
     args = ap.parse_args()
 
     raw = sys.stdin.read() if args.input == "-" else open(args.input, encoding="utf-8").read()
-    lex = load_lexicon(args.lexicon)
+    lex, lang = load_lexicon(args.lexicon, text=raw, lang=args.lang)
+    if args.report:
+        print(f"lexicon: {'Deutsch' if lang == 'de' else 'English'}", file=sys.stderr)
     clean, report = humanize(raw, lex)
 
     if args.json:

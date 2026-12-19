@@ -5,8 +5,9 @@ description: >-
   invisible watermark characters - and score it against a five-check detection
   panel before it goes out. Use whenever text needs to sound human, when the
   user says humanize, "does this sound like AI", "remove the em dashes",
-  "de-slop this", "this sounds like ChatGPT", or before any caption, script,
-  comment, reply or DM is shown to the user.
+  "de-slop this", "this sounds like ChatGPT", "klingt nach KI", "KI-Floskeln
+  raus", "mach das menschlicher", or before any caption, script, comment,
+  reply or DM is shown to the user. Works on English and German text.
 ---
 
 # ig-human
@@ -18,14 +19,19 @@ eyeball this.
 python3 humanize.py draft.txt --report        # clean it, show what changed
 python3 detect.py draft.txt                    # score it, five checks
 python3 detect.py before.txt after.txt         # prove the delta
+python3 humanize.py entwurf.txt --lang de      # force the German lexicon
 ```
+
+Both scripts take `--lang auto|en|de`. `auto` is the default and picks the
+language from the text, so German drafts get the German list without a flag.
 
 Both read `slop.json`: 154 stock words and phrases with plain-English
 replacements, 18 invisible character classes, 11 typographic substitutions and
 16 structural tells. The last block of each list is Instagram-specific, the
 vocabulary that only shows up in captions and voiceovers. It is meant to be
 edited. If the user has a word they always use that the lexicon strips, take it
-out of the file.
+out of the file. German drafts use `slop_de.json` instead (see "Deutsche
+Texte" below).
 
 ## Why this matters more on Instagram than it looks
 
@@ -99,6 +105,54 @@ those APIs, and they cannot promise those verdicts. Fixing what they measure
 does tend to move those numbers, because they are measuring the same underlying
 things. That is the claim. Do not make a bigger one on the user's behalf, and
 do not tell a user their text is undetectable.
+
+## Deutsche Texte
+
+`slop_de.json` ersetzt bei deutschen Texten die englischen Wörter, Phrasen und
+Strukturmuster. Unsichtbare Zeichen und Typografie kommen weiter aus
+`slop.json` (deutsche Anführungszeichen „ ‚ werden mit normalisiert).
+
+**Automatisch ersetzt oder gelöscht:**
+
+- Chatbot-Einstiege am Satzanfang: "Natürlich!", "Gerne!", "Sicher!",
+  "Selbstverständlich!", "Absolut!", "Gute Frage!", "Tolle Frage!"
+- Chatbot-Schlüsse: "Ich hoffe, das hilft", "Lass mich wissen, wenn du weitere
+  Fragen hast", "Zögere nicht, mich zu kontaktieren"
+- Weichmacher: "Ich würde vorschlagen" wird zu "Ich schlage vor", "Ich würde
+  empfehlen" zu "Ich empfehle"
+- Floskeln: "In der heutigen schnelllebigen Welt", "Lass uns eintauchen", "Es
+  ist wichtig zu beachten, dass", "Zusammenfassend lässt sich sagen", "Hand aufs
+  Herz", "Die harte Wahrheit ist"
+- Buzzwords mit Endung: nahtlos(e/en), ganzheitlich, innovativ, bahnbrechend,
+  essenziell, optimieren/optimiert, Mehrwert, Game-Changer, Mindset,
+  Paradigmenwechsel, Synergie, "aufs nächste Level"
+- Papier-Deutsch: darüber hinaus, des Weiteren, letztendlich, im Hinblick auf,
+  eine Vielzahl von
+- Instagram: "Hör auf zu scrollen", "In diesem Video zeige ich dir", "Folge mir
+  für mehr", "Markiere jemanden, der das braucht", "Der Algorithmus liebt"
+
+**Nur markiert:** "Nicht nur X, sondern auch Y", "Das ist nicht nur X, das ist
+Y", "Es geht nicht um X. Es geht um Y.", "Das Ergebnis?" als eigene Zeile,
+"Kennst du das?"- und "Stell dir vor"-Einstiege, Dreier-Aufzählungen,
+Reflex-Fragen wie "Was meint ihr?", Emoji-Bullets, Hashtag-Wände.
+
+**Was im Deutschen anders gemessen wird:**
+
+- SPECIFICITY zählt keine großgeschriebenen Wörter (im Deutschen ist jedes
+  Nomen groß), sondern Zahlen, €-Beträge, Abkürzungen und Markennamen in
+  CamelCase. Zielwert 3+ pro 100 Wörter statt 4+.
+- VOICE zählt statt englischer Kurzformen die Umgangssprache: gibt's, geht's,
+  hab, 'ne, mal, halt, echt, eh. Pronomen: ich, du, wir, ihr und ihre Formen.
+
+Ersatzwörter sind so gewählt, dass das grammatische Geschlecht passt
+(Mehrwert → Nutzen, Mindset → Denken). Bei Adjektiven und Verben wird die
+Endung übernommen ("nahtlose" → "reibungslose", "optimiert" → "verbessert").
+Trotzdem den bereinigten Text einmal lesen: Artikel und Satzbau kann ein
+Wortersatz nicht prüfen.
+
+Neue Floskeln einfach in `slop_de.json` ergänzen: `find` und `replace`, bei
+Adjektiven `"inflect": "adj"`, bei Verbstämmen `"inflect": "verb"`. Für
+Muster, die nur am Satzanfang gelten, ein `regex`-Feld nutzen.
 
 ## Order of operations
 

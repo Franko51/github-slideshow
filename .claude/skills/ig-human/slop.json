@@ -125,6 +125,16 @@
       "to": "\""
     },
     {
+      "from": "„",
+      "name": "DOUBLE LOW-9 QUOTE (German)",
+      "to": "\""
+    },
+    {
+      "from": "‚",
+      "name": "SINGLE LOW-9 QUOTE (German)",
+      "to": "'"
+    },
+    {
       "from": "…",
       "name": "HORIZONTAL ELLIPSIS",
       "to": "..."
